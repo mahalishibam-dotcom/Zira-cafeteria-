@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Zira Cafeteria | Admin</title>
+<style>
+:root{--gold:#d6ad55;--bg:#090909;--panel:#171717;--muted:#aaa}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f6f1e7;font:16px Arial}
+header{padding:22px;text-align:center;border-bottom:1px solid #493b20}h1,.gold{color:var(--gold)}h1{margin:0;letter-spacing:2px}main{max-width:1000px;margin:auto;padding:18px}
+input,button{font:inherit;border-radius:9px;padding:12px;border:1px solid #514323;background:#191919;color:#fff}button{background:var(--gold);color:#17120a;border:0;font-weight:bold;cursor:pointer;margin:3px}
+.panel,.order{background:var(--panel);border:1px solid #393023;border-radius:13px;padding:15px;margin:12px 0}
+.bar{display:flex;gap:8px;flex-wrap:wrap}.bar input{flex:1;min-width:180px}.muted{color:var(--muted);font-size:14px}.order h3{margin:0 0 8px}.actions{margin-top:10px}.danger{background:#8c3737;color:white}
+#orders{margin-top:16px}
+</style></head><body><header><h1>ZIRA CAFETERIA</h1><p class="muted">Owner dashboard • Live orders</p></header><main>
+<section id="login" class="panel"><h2 class="gold">Admin Login</h2><div class="bar"><input id="email" type="email" placeholder="Admin email"><input id="password" type="password" placeholder="Password"><button id="loginBtn">Login</button></div><p id="loginMsg" class="muted">Sign in with the admin account created in Firebase Authentication.</p></section>
+<section id="dashboard" hidden><div class="panel"><div class="bar" style="justify-content:space-between;align-items:center"><h2 class="gold">Live Orders</h2><button id="logout">Logout</button></div><div id="orders" class="muted">Waiting for orders…</div></div></section>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getDatabase,ref,onValue,update} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+const firebaseConfig={
+ apiKey:"AIzaSyAj2hhz8LuEGVe9h1xExCjj7-L7gxSYjho",
+ authDomain:"zira-cafeteria.firebaseapp.com",
+ databaseURL:"https://zira-cafeteria-default-rtdb.asia-southeast1.firebasedatabase.app",
+ projectId:"zira-cafeteria",storageBucket:"zira-cafeteria.firebasestorage.app",
+ messagingSenderId:"253567911174",appId:"1:253567911174:web:1ed66ad8affb14c09a8a87",measurementId:"G-MDF094JCKH"
+};
+const ADMIN_UID="wVQQUYGqFAbacZgGKzq9BUqgskD3";
+const app=initializeApp(firebaseConfig),db=getDatabase(app),auth=getAuth(app);let unsubscribe=null;
+const $=id=>document.getElementById(id);
+$("loginBtn").onclick=async()=>{ $("loginMsg").textContent="Signing in…";try{await signInWithEmailAndPassword(auth,$("email").value.trim(),$("password").value)}catch(e){$("loginMsg").textContent="Login failed: "+e.message}};
+$("logout").onclick=()=>signOut(auth);
+onAuthStateChanged(auth,user=>{
+ if(unsubscribe){unsubscribe();unsubscribe=null}
+ if(user&&user.uid===ADMIN_UID){
+  $("login").hidden=true;$("dashboard").hidden=false;
+  unsubscribe=onValue(ref(db,"orders"),snap=>render(snap.val()||{}),err=>{$("orders").textContent="Database error: "+err.message});
+ }else{
+  $("login").hidden=false;$("dashboard").hidden=true;
+  if(user)signOut(auth);
+ }
+});
+function render(data){
+ const entries=Object.entries(data).sort((a,b)=>(b[1].createdAt||0)-(a[1].createdAt||0));
+ if(!entries.length){$("orders").textContent="No orders yet.";return}
+ $("orders").innerHTML=entries.map(([id,o])=>`<article class="order"><h3 class="gold">Table ${esc(o.table)} • ${esc(o.status)}</h3><div>${esc(o.customerName||"Guest")} · ${new Date(o.createdAt||Date.now()).toLocaleString()}</div><p>${(o.items||[]).map(x=>`${esc(x.name)} × ${Number(x.quantity)||1}`).join("<br>")}</p><div class="muted">Order ID: ${esc(id)} · Payment: Pay at counter</div><div class="actions"><button data-id="${id}" data-status="Preparing">Accept & Prepare</button><button data-id="${id}" data-status="Ready">Mark Ready</button><button data-id="${id}" data-status="Served">Mark Served</button><button class="danger" data-id="${id}" data-status="Rejected">Reject</button></div></article>`).join("");
+ document.querySelectorAll("[data-id]").forEach(b=>b.onclick=async()=>{try{await update(ref(db,"orders/"+b.dataset.id),{status:b.dataset.status})}catch(e){alert("Could not update: "+e.message)}});
+}
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+</script></section></main></body></html>
