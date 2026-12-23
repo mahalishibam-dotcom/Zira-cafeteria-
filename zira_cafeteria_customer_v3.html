@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zira Cafeteria | Order</title>
+<style>
+:root{--gold:#d6ad55;--bg:#090909;--panel:#171717;--muted:#aaa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f6f1e7;font:16px Arial,sans-serif}
+header{padding:24px 18px;text-align:center;border-bottom:1px solid #493b20;background:#101010}
+h1{margin:0;color:var(--gold);letter-spacing:2px}header p{color:var(--muted);margin:8px 0 0}
+main{max-width:900px;margin:auto;padding:18px}.bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+input,select,button{font:inherit;border-radius:9px;padding:12px;border:1px solid #514323;background:#191919;color:#fff}
+input,select{min-width:0;flex:1}button{background:var(--gold);color:#17120a;border:0;font-weight:bold;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.item,.cart,.status{background:var(--panel);border:1px solid #393023;border-radius:13px;padding:15px}
+.item h3{margin:0 0 8px}.muted{color:var(--muted);font-size:14px}.item button{margin-top:12px;width:100%}
+.cart{margin-top:18px}.cartrow{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #333}
+#message{margin-top:12px;white-space:pre-wrap}.gold{color:var(--gold)}
+small{color:#c8b88e}
+</style>
+</head>
+<body>
+<header><h1>ZIRA CAFETERIA</h1><p>Fresh food • Great taste • Order from your table</p></header>
+<main>
+<div class="bar">
+<select id="table"><option value="">Select table</option></select>
+<input id="customer" placeholder="Your name (optional)">
+<input id="search" placeholder="Search menu">
+</div>
+<div id="menu" class="grid"></div>
+<section class="cart">
+<h2 class="gold">Your order</h2><div id="cart"><p class="muted">Your cart is empty.</p></div>
+<button id="place">Place order</button>
+<div id="message"></div>
+</section>
+<section class="status" style="margin-top:16px">
+<h3 class="gold">Track your order</h3>
+<div class="bar"><input id="trackId" placeholder="Enter your order ID"><button id="track">Track</button></div>
+<div id="tracking" class="muted">Your order status will appear here.</div>
+</section>
+<p class="muted">Prices will be added by the restaurant. Please confirm the amount at the counter. UPI payment is not enabled in this version.</p>
+</main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getDatabase,ref,push,set,onValue} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+import {getAuth,signInAnonymously} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+const firebaseConfig={
+ apiKey:"AIzaSyAj2hhz8LuEGVe9h1xExCjj7-L7gxSYjho",
+ authDomain:"zira-cafeteria.firebaseapp.com",
+ databaseURL:"https://zira-cafeteria-default-rtdb.asia-southeast1.firebasedatabase.app",
+ projectId:"zira-cafeteria",storageBucket:"zira-cafeteria.firebasestorage.app",
+ messagingSenderId:"253567911174",appId:"1:253567911174:web:1ed66ad8affb14c09a8a87",measurementId:"G-MDF094JCKH"
+};
+const app=initializeApp(firebaseConfig),db=getDatabase(app),auth=getAuth(app);
+const dishes=[
+["Chicken Momo","Momos"],["Fried Momo","Momos"],["Chicken Pakora","Chicken Specials"],["Chicken 65","Chicken Specials"],["Chicken Lollipop","Chicken Specials"],["Chicken Soup","Chicken Specials"],["Chicken Drumstick","Chicken Specials"],["Chicken Fry","Chicken Specials"],["Chicken Biryani","Biryani"],["Hakka Noodles","Chinese"],["Schezwan Rice","Chinese"],["French Fries","Snacks"],["Peri Peri Fries","Snacks"],["Coffee","Drinks"],["Latte","Drinks"],["Mojito","Drinks"],["Chai","Drinks"]
+].map(([name,category])=>({name,category}));
+let cart={};let currentUid=null;let stopTracking=null;
+const $=id=>document.getElementById(id);
+for(let i=1;i<=20;i++)$("table").add(new Option("Table "+i,String(i)));
+function renderMenu(){
+ const q=$("search").value.toLowerCase();
+ $("menu").innerHTML=dishes.filter(d=>(d.name+" "+d.category).toLowerCase().includes(q)).map(d=>`<article class="item"><h3>${d.name}</h3><div class="muted">${d.category}</div><small>Price to be confirmed</small><button data-name="${d.name}">Add to order</button></article>`).join("");
+ document.querySelectorAll("[data-name]").forEach(b=>b.onclick=()=>{cart[b.dataset.name]=(cart[b.dataset.name]||0)+1;renderCart()});
+}
+function renderCart(){
+ const entries=Object.entries(cart);
+ $("cart").innerHTML=entries.length?entries.map(([n,q])=>`<div class="cartrow"><span>${n}</span><span><button data-dec="${n}">−</button> ${q} <button data-inc="${n}">+</button></span></div>`).join(""):"<p class='muted'>Your cart is empty.</p>";
+ document.querySelectorAll("[data-dec]").forEach(b=>b.onclick=()=>{let n=b.dataset.dec;cart[n]--;if(cart[n]<=0)delete cart[n];renderCart()});
+ document.querySelectorAll("[data-inc]").forEach(b=>b.onclick=()=>{let n=b.dataset.inc;cart[n]++;renderCart()});
+}
+$("search").addEventListener("input",renderMenu);renderMenu();
+$("place").onclick=async()=>{
+ const table=$("table").value,items=Object.entries(cart).map(([name,quantity])=>({name,quantity}));
+ if(!table){$("message").textContent="Please select your table.";return}
+ if(!items.length){$("message").textContent="Add at least one item.";return}
+ $("place").disabled=true;$("message").textContent="Sending your order…";
+ try{
+  const cred=auth.currentUser?{user:auth.currentUser}:await signInAnonymously(auth);
+  currentUid=cred.user.uid;
+  const orderRef=push(ref(db,"orders"));
+  const order={customerName:$("customer").value.trim().slice(0,60),table,items,status:"Received",customerUid:currentUid,createdAt:Date.now(),paymentMethod:"Pay at counter"};
+  await set(orderRef,order);
+  $("message").innerHTML=`<span class="gold">Order received!</span>\nYour order ID: ${orderRef.key}\nSave this ID to track your order.`;
+  $("trackId").value=orderRef.key;cart={};renderCart();watchOrder(orderRef.key);
+ }catch(e){$("message").textContent="Could not place order: "+e.message+"\nPlease tell the staff. Check Firebase setup and Database Rules."}
+ finally{$("place").disabled=false}
+};
+function watchOrder(id){
+ if(stopTracking)stopTracking();
+ stopTracking=onValue(ref(db,"orders/"+id),snap=>{
+  if(!snap.exists()){$("tracking").textContent="Order not found.";return}
+  const o=snap.val();
+  if(auth.currentUser&&o.customerUid!==auth.currentUser.uid){$("tracking").textContent="This order belongs to another session. Use the same browser session that placed it.";return}
+  $("tracking").textContent="Table "+o.table+" • Status: "+o.status;
+ });
+}
+$("track").onclick=async()=>{
+ const id=$("trackId").value.trim();if(!id){$("tracking").textContent="Enter your order ID.";return}
+ try{if(!auth.currentUser)await signInAnonymously(auth);watchOrder(id)}catch(e){$("tracking").textContent=e.message}
+};
+signInAnonymously(auth).catch(e=>console.error(e));
+</script>
+</body></html>
